@@ -20,32 +20,44 @@ h1 {
   text-align: center;
   color: #17365d;
 }
-p {
+.subtitle {
   text-align: center;
+  color: #555;
+}
+input, button {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 15px;
+  margin: 8px 0;
+  font-size: 17px;
+  border-radius: 8px;
+}
+input {
+  border: 1px solid #aaa;
 }
 button {
-  width: 100%;
-  padding: 16px;
-  margin: 8px 0;
   border: none;
-  border-radius: 8px;
   color: white;
-  font-size: 17px;
   font-weight: bold;
+  cursor: pointer;
 }
-#start { background: #087c38; }
-#stop { background: #b91c1c; }
-#next { background: #1746cc; }
-button:disabled { opacity: 0.5; }
+button:disabled {
+  opacity: 0.5;
+}
+.green { background: #087b35; }
+.red { background: #c51b1b; }
+.blue { background: #1945cf; }
+.dark { background: #17365d; }
 #reader {
   width: 100%;
   margin-top: 15px;
 }
 #result {
-  background: white;
-  padding: 20px;
+  padding: 22px;
   margin-top: 15px;
-  border-radius: 8px;
+  border-radius: 10px;
+  background: white;
+  font-size: 20px;
   font-weight: bold;
   overflow-wrap: anywhere;
 }
@@ -55,35 +67,70 @@ button:disabled { opacity: 0.5; }
 <body>
 
 <h1>Wedding Entry Scanner</h1>
-<p>Live QR Camera Test</p>
+<p class="subtitle">
+Single-use wedding admission system
+</p>
 
-<button id="start" onclick="startCamera()">
+<input id="key" type="password"
+placeholder="Enter staff access key">
+
+<input id="gate" type="text"
+placeholder="Gate / Usher name" value="Gate 1">
+
+<button id="start" class="green" onclick="startCamera()">
 Start Live QR Scanner
 </button>
 
-<button id="stop" onclick="stopCamera()" disabled>
+<button id="stop" class="red" onclick="stopCamera()" disabled>
 Stop Camera
 </button>
 
 <div id="reader"></div>
 
-<div id="result">Ready to scan</div>
+<input id="token" placeholder="Manual token">
 
-<button id="next" onclick="nextGuest()" disabled>
+<button id="manual" class="dark"
+onclick="validateToken(document.getElementById('token').value)">
+Validate and Admit One
+</button>
+
+<div id="result" aria-live="polite">
+Ready to scan
+</div>
+
+<button id="next" class="blue" onclick="nextGuest()" disabled>
 Next Guest
 </button>
 
 <script>
+
+const API_URL = "https://script.google.com/macros/s/AKfycbxmol7kGzkIQ4eo77K2uk54dPWGW4ZRhBgimgp5Rx7Iy0oXh3nfddo1-OShD5pK4cts4A/exec";
+
 let scanner = null;
 let busy = false;
+let running = false;
 
 const el = id => document.getElementById(id);
 
+function showResult(message, color) {
+  el("result").textContent = message;
+  el("result").style.background = color;
+}
+
 async function startCamera() {
-  if (scanner) return;
+  if (scanner || busy) return;
+
+  if (!el("key").value.trim()) {
+    showResult("Enter staff access key first.", "#ffe6a0");
+    return;
+  }
+
+  if (typeof Html5Qrcode === "undefined") {
+    showResult("Scanner library unavailable.", "#ffc5c5");
+    return;
+  }
 
   el("start").disabled = true;
-  el("result").textContent = "Starting camera...";
 
   try {
     scanner = new Html5Qrcode("reader");
@@ -91,65 +138,147 @@ async function startCamera() {
     await scanner.start(
       { facingMode: "environment" },
       { fps: 10, qrbox: 220 },
-      onScan,
+      decodedText => validateToken(decodedText),
       () => {}
     );
 
+    running = true;
     el("stop").disabled = false;
-    el("result").textContent = "Camera ready. Scan QR code.";
-    el("result").style.background = "#ffffff";
+
+    if (!busy) {
+      showResult("Camera ready. Scan guest QR code.", "#ffffff");
+    }
 
   } catch (error) {
-    el("result").textContent =
-      "Camera error: " + error;
-    el("result").style.background = "#ffc5c5";
+    showResult("Camera unavailable: " + error, "#ffc5c5");
     scanner = null;
+    running = false;
     el("start").disabled = false;
   }
 }
 
-function onScan(decodedText) {
+async function stopCamera() {
+  if (scanner && running) {
+    try {
+      await scanner.stop();
+      scanner.clear();
+      scanner = null;
+      running = false;
+      el("stop").disabled = true;
+      el("start").disabled = busy;
+    } catch (error) {
+      showResult("Unable to stop camera: " + error, "#ffe6a0");
+    }
+  }
+}
+
+async function validateToken(token) {
+
   if (busy) return;
+
+  token = String(token || "").trim();
+
+  const key = el("key").value.trim();
+  const gate = el("gate").value.trim() || "Gate 1";
+
+  if (!key) {
+    showResult("Enter staff access key.", "#ffe6a0");
+    return;
+  }
+
+  if (!token) {
+    showResult("No QR token detected.", "#ffe6a0");
+    return;
+  }
+
   busy = true;
 
-  el("result").textContent =
-    "QR READ SUCCESSFULLY — TEST ONLY. " +
-    "No admission recorded.";
+  el("next").disabled = true;
+  el("manual").disabled = true;
+  el("start").disabled = true;
 
-  el("result").style.background = "#b9efc8";
-  el("next").disabled = false;
+  showResult("Checking invitation...", "#ffe6a0");
 
-  if (navigator.vibrate) {
-    navigator.vibrate(200);
+  try {
+
+    const response = await fetch(API_URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "text/plain;charset=UTF-8"
+      },
+      body: JSON.stringify({
+        token: token,
+        key: key,
+        gate: gate
+      }),
+      redirect: "follow"
+    });
+
+    if (!response.ok) {
+      throw new Error("Server response error");
+    }
+
+    const result = await response.json();
+
+    if (result.status === "APPROVED") {
+
+      showResult(
+        "APPROVED — ADMIT GUEST\n" + result.message,
+        "#b9efc8"
+      );
+
+      if (navigator.vibrate) navigator.vibrate(200);
+
+    } else if (result.status === "DENIED") {
+
+      showResult(
+        "DENIED — DO NOT ADMIT\n" + result.message,
+        "#ffc5c5"
+      );
+
+      if (navigator.vibrate) {
+        navigator.vibrate([200, 100, 200]);
+      }
+
+    } else {
+
+      showResult(
+        result.status + " — " + result.message,
+        "#ffe6a0"
+      );
+
+    }
+
+  } catch (error) {
+
+    showResult(
+      "CONNECTION ERROR. Check the attendance register before admitting or scanning again.",
+      "#ffe6a0"
+    );
+
+  } finally {
+
+    el("next").disabled = false;
+
   }
 }
 
 function nextGuest() {
-  busy = false;
-  el("result").textContent = "Ready for next QR code";
-  el("result").style.background = "#ffffff";
+
+  el("token").value = "";
+
+  showResult(
+    "Ready for next guest",
+    "#ffffff"
+  );
+
   el("next").disabled = true;
+  el("manual").disabled = false;
+  el("start").disabled = running;
+
+  busy = false;
 }
 
-async function stopCamera() {
-  if (!scanner) return;
-
-  try {
-    await scanner.stop();
-    scanner.clear();
-    scanner = null;
-    busy = false;
-
-    el("start").disabled = false;
-    el("stop").disabled = true;
-    el("next").disabled = true;
-    el("result").textContent = "Camera stopped";
-    el("result").style.background = "#ffffff";
-  } catch (error) {
-    el("result").textContent = String(error);
-  }
-}
 </script>
-
 </body>
 </html>

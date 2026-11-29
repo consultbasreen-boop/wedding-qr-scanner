@@ -1,0 +1,155 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wedding Entry Scanner</title>
+
+<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+
+<style>
+body {
+  font-family: Arial, sans-serif;
+  background: #f4f6f8;
+  max-width: 500px;
+  margin: auto;
+  padding: 20px;
+}
+h1 {
+  text-align: center;
+  color: #17365d;
+}
+p {
+  text-align: center;
+}
+button {
+  width: 100%;
+  padding: 16px;
+  margin: 8px 0;
+  border: none;
+  border-radius: 8px;
+  color: white;
+  font-size: 17px;
+  font-weight: bold;
+}
+#start { background: #087c38; }
+#stop { background: #b91c1c; }
+#next { background: #1746cc; }
+button:disabled { opacity: 0.5; }
+#reader {
+  width: 100%;
+  margin-top: 15px;
+}
+#result {
+  background: white;
+  padding: 20px;
+  margin-top: 15px;
+  border-radius: 8px;
+  font-weight: bold;
+  overflow-wrap: anywhere;
+}
+</style>
+</head>
+
+<body>
+
+<h1>Wedding Entry Scanner</h1>
+<p>Live QR Camera Test</p>
+
+<button id="start" onclick="startCamera()">
+Start Live QR Scanner
+</button>
+
+<button id="stop" onclick="stopCamera()" disabled>
+Stop Camera
+</button>
+
+<div id="reader"></div>
+
+<div id="result">Ready to scan</div>
+
+<button id="next" onclick="nextGuest()" disabled>
+Next Guest
+</button>
+
+<script>
+let scanner = null;
+let busy = false;
+
+const el = id => document.getElementById(id);
+
+async function startCamera() {
+  if (scanner) return;
+
+  el("start").disabled = true;
+  el("result").textContent = "Starting camera...";
+
+  try {
+    scanner = new Html5Qrcode("reader");
+
+    await scanner.start(
+      { facingMode: "environment" },
+      { fps: 10, qrbox: 220 },
+      onScan,
+      () => {}
+    );
+
+    el("stop").disabled = false;
+    el("result").textContent = "Camera ready. Scan QR code.";
+    el("result").style.background = "#ffffff";
+
+  } catch (error) {
+    el("result").textContent =
+      "Camera error: " + error;
+    el("result").style.background = "#ffc5c5";
+    scanner = null;
+    el("start").disabled = false;
+  }
+}
+
+function onScan(decodedText) {
+  if (busy) return;
+  busy = true;
+
+  el("result").textContent =
+    "QR READ SUCCESSFULLY — TEST ONLY. " +
+    "No admission recorded.";
+
+  el("result").style.background = "#b9efc8";
+  el("next").disabled = false;
+
+  if (navigator.vibrate) {
+    navigator.vibrate(200);
+  }
+}
+
+function nextGuest() {
+  busy = false;
+  el("result").textContent = "Ready for next QR code";
+  el("result").style.background = "#ffffff";
+  el("next").disabled = true;
+}
+
+async function stopCamera() {
+  if (!scanner) return;
+
+  try {
+    await scanner.stop();
+    scanner.clear();
+    scanner = null;
+    busy = false;
+
+    el("start").disabled = false;
+    el("stop").disabled = true;
+    el("next").disabled = true;
+    el("result").textContent = "Camera stopped";
+    el("result").style.background = "#ffffff";
+  } catch (error) {
+    el("result").textContent = String(error);
+  }
+}
+</script>
+
+</body>
+</html>
